@@ -26,6 +26,10 @@ self.addEventListener('activate', function(event) {
 });
 
 self.addEventListener('fetch', function(event) {
+    // party.html must stay current, and its lookups must never fill the cache
+    // that sits beside saved settings. The browser handles both on its own.
+    var url = new URL(event.request.url);
+    if (url.origin !== self.location.origin || /\/party\.html$/.test(url.pathname)) return;
     event.respondWith(
         caches.match(event.request).then(function(cached) {
             return cached || fetch(event.request).then(function(networkResponse) {

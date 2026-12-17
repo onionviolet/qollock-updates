@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>QOL Lock party lookup</title>
+<p>This page estimates which Deadlock players queued together. It reads public match data from deadlock-api.com and stores nothing.</p>
+<script>
+// Request:  #q={"request":"pm<time>_<n>","teams":[[ids],[ids]]}
+// Reply:    document.title = PMGROUP2:{"v":2,"request":...,"kind":"ok","groups":[[ids]],"unknown":[ids]}
+// The same format as Party Viewer's page by ErtPlay, so either page can answer.
+const DAYS = 30, MIN_TOGETHER = 2;
+
+// Join the strongest pairs first. A player joins a group only when linked to
+// everyone in it, so two duos that share one friend do not become a stack.
+function groupTeam(ids, together) {
+  const count = (a, b) => Math.max(together.get(a)?.get(b) || 0, together.get(b)?.get(a) || 0);
+  let groups = ids.map(id => [id]);
+  for (;;) {
+    let best = null;
+    for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
+      const weakest = Math.min(...groups[i].flatMap(a => groups[j].map(b => count(a, b))));
+      if (weakest >= MIN_TOGETHER && (!best || weakest > best.weakest)) best = { i, j, weakest };
+    }
+    if (!best) return groups.filter(group => group.length > 1).map(group => group.sort((a, b) => a - b));
+    groups = [...groups.filter((_, index) => index !== best.i && index !== best.j), [...groups[best.i], ...groups[best.j]]];
+  }
+}
+
+function readRequest(hash) {
+  if (!hash.startsWith("#q=") || hash.length > 1600) return null;
+  const query = JSON.parse(decodeURIComponent(hash.slice(3)));
+  const ids = Array.isArray(query.teams) ? query.teams.flat() : [];
+  const ok = /^pm\d+_\d+$/.test(query.request) && query.teams?.length === 2 &&
+    query.teams.every(team => Array.isArray(team) && team.length >= 1 && team.length <= 6) &&
+    ids.every(id => Number.isInteger(id) && id > 0 && id <= 4294967295) && new Set(ids).size === ids.length;
+  return ok ? query : null;
+}
+
+async function partyMates(id, since) {
+  const url = `https://api.deadlock-api.com/v1/players/${id}/mate-stats?same_party=true&min_matches_played=${MIN_TOGETHER}&min_unix_timestamp=${since}`;
+  const response = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error(String(response.status));
+  return new Map((await response.json()).map(mate => [mate.mate_id, mate.matches_played]));
+}
+
+async function start() {
+  const query = readRequest(location.hash);
+  if (!query) return;
+  const since = Math.floor(Date.now() / 3600000) * 3600 - DAYS * 86400;
+  const together = new Map(), unknown = [];
+  await Promise.all(query.teams.flat().map(async id => {
+    try { together.set(id, await partyMates(id, since)); } catch (_) { unknown.push(id); }
+  }));
+  const reply = { v: 2, request: query.request, kind: together.size ? "ok" : "error" };
+  if (together.size) {
+    reply.groups = query.teams.flatMap(team => groupTeam(team, together));
+    reply.unknown = unknown.filter(id => !reply.groups.flat().includes(id));
+  }
+  document.title = "PMGROUP2:" + JSON.stringify(reply);
+}
+start().catch(() => {});
+</script>
+</html>

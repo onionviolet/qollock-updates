@@ -96,3 +96,14 @@ test("refused changes cannot disturb an authorized transfer using the same id", 
     assert.equal(p.save(1, 2, "second").ok, true);
     assert.equal(p.storage.get("settings"), "firstsecond");
 });
+
+test("the worker caches the bridge but leaves the party page and its lookups alone", () => {
+    const source = require("node:fs").readFileSync(require("node:path").join(__dirname, "../sw.js"), "utf8");
+    const handlers = {};
+    const self = { location: { origin: "https://onionviolet.github.io" }, addEventListener: (name, fn) => { handlers[name] = fn; } };
+    require("node:vm").runInNewContext(source, { self, URL, caches: { match: () => Promise.resolve({}) }, fetch: () => {} });
+    const handled = url => { let seen = false; handlers.fetch({ request: { url }, respondWith: () => { seen = true; } }); return seen; };
+    assert.equal(handled("https://onionviolet.github.io/qollock-updates/bridge.html"), true);
+    assert.equal(handled("https://onionviolet.github.io/qollock-updates/party.html"), false);
+    assert.equal(handled("https://api.deadlock-api.com/v1/players/1/mate-stats"), false);
+});

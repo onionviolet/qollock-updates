@@ -69,3 +69,10 @@ Activating a new service worker does not replace that running script. Deployment
 verification needs an old-page reload/full-client restart scenario, as well as
 the updated mod and page. Older clients cannot write through an updated page
 after a token-aware client locks storage.
+
+## Party lookup
+
+`party.html` estimates which players in a match queued together. It receives the
+match's account IDs in the URL fragment, reads public records from
+deadlock-api.com and stores nothing. `sw.js` must keep ignoring it and its
+lookups, so neither goes stale nor fills the bridge's cache.
